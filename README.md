@@ -50,6 +50,13 @@ Suggested:
 
 ## Модели
 
+### User
+id: int pk (max 10 символов, 10 bytes)
+username: str (max 30 символов = 30 bytes)
+bio: str (max 200 символов, в среднем 100 символов = 100 bytes)
+photo: str (URL аватара, 80 bytes)
+created: dt (ISO, max 25 символов = 25 bytes)
+
 ### Publication
 id: int pk (max 12 символов, считаем по верхней границе = 12 bytes)
 created: dt (ISO, max 25 символов = 25 bytes)
@@ -57,20 +64,25 @@ updated: dt | None (ISO, max 25 символов = 25 bytes, либо 4 bytes (n
 user_id: int fk (max 10 символов, 10 bytes)
 text: str (max 1000 bytes, в среднем 300 bytes)
 photos: list[str] (URL в виде JSON строки, max 5 * 80 bytes = 400 bytes, в среднем 240 bytes)
-poi_id: int (max 6 bytes)
+place_id: int (max 6 bytes)
 likes: int (max 10 bytes)
 
 ### LikePublication
-user: int fk (max 10 bytes)
-pub_id: int fk (max 12 bytes)
+user_id: int fk (max 10 bytes)
+publication_id: int fk (max 12 bytes)
 
 ### Comment
 id: int pk (max 12 символов, считаем по верхней границе = 12 bytes)
 created: dt (ISO, max 25 символов = 25 bytes)
 updated: dt | None (ISO, max 25 символов = 25 bytes, либо 4 bytes (null))
 user_id: int fk (max 10 символов, 10 bytes)
-pub_id: int fk (max 12 bytes)
+publication_id: int fk (max 12 bytes)
 text: str (max 1000 bytes, в среднем 100 bytes)
+
+### Subscription
+subscriber_user_id: int fk (max 10 bytes)
+publisher_user_id: int fk (max 10 bytes)
+created_at: dt (ISO, max 25 символов = 25 bytes) - только в БД, в API не отдаём
 
 ### Place (POI)
 id: int pk (max 6 bytes)
