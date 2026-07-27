@@ -1,0 +1,1059 @@
+openapi: 3.0.3
+info:
+  title: Travel Social Network API
+  version: 1.0.0
+  description: |
+    REST API социальной сети для путешественников: публикация постов из поездок
+    с фотографиями и привязкой к месту, лайки и комментарии, подписки на других
+    путешественников, лента по подпискам, поиск мест и посты конкретного места.
+
+    Функциональные и нефункциональные требования, модели данных и расчёт нагрузки —
+    в README.md репозитория.
+
+    Аутентификация: все ручки требуют Bearer JWT, текущий пользователь определяется
+    по токену и в телах запросов не передаётся. Выдача и обновление токена вне
+    скоупа задания.
+
+    Пагинация везде курсорная: клиент передаёт непрозрачный cursor из next_cursor
+    предыдущего ответа. Параметры выборки передаются в каждом запросе и должны
+    совпадать с теми, при которых курсор был выдан.
+
+servers:
+  - url: https://social-travel-network.com/api/v1
+    description: production
+  - url: https://dev.social-travel-network.com/api/v1
+    description: dev
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: user
+    description: Профили пользователей
+  - name: publication
+    description: Публикации и ленты
+  - name: like
+    description: Лайки публикаций
+  - name: comment
+    description: Комментарии
+  - name: subscription
+    description: Подписки на путешественников
+  - name: place
+    description: Места для путешествий
+  - name: photo
+    description: Загрузка фотографий
+
+paths:
+  /users/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: getUser
+      tags: [user]
+      summary: Профиль пользователя
+      responses:
+        "200":
+          description: Профиль
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /users/{user_id}/publications:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: listUserPublications
+      tags: [publication]
+      summary: Посты конкретного пользователя
+      description: Обратный хронологический порядок.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Список публикаций пользователя
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /users/{user_id}/subscriptions:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: listSubscriptions
+      tags: [subscription]
+      summary: На кого подписан пользователь
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Список авторов, на которых подписан пользователь
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /users/{user_id}/subscribers:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      operationId: listSubscribers
+      tags: [subscription]
+      summary: Подписчики пользователя
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Список подписчиков
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /subscriptions/subscribe:
+    post:
+      operationId: subscribe
+      tags: [subscription]
+      summary: Подписаться
+      description: |
+        Идемпотентно: если подписка уже есть, ничего не меняется, ответ тот же — 200 и
+        subscribed=true. Повторный вызов (ретрай клиента) безопасен.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubscriptionRequest"
+      responses:
+        "200":
+          description: Подписка есть
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionResult"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /subscriptions/unsubscribe:
+    post:
+      operationId: unsubscribe
+      tags: [subscription]
+      summary: Отписаться
+      description: |
+        Идемпотентно: если подписки не было, ничего не меняется, ответ тот же — 200 и
+        subscribed=false. Повторный вызов (ретрай клиента) безопасен.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubscriptionRequest"
+      responses:
+        "200":
+          description: Подписки нет
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionResult"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /feed:
+    get:
+      operationId: getFeed
+      tags: [publication]
+      summary: Лента по подпискам текущего пользователя
+      description: |
+        Пользователь определяется по токену. Посты авторов, на которых он подписан,
+        в обратном хронологическом порядке.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Лента
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /publications:
+    post:
+      operationId: createPublication
+      tags: [publication]
+      summary: Создать публикацию
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicationCreate"
+      responses:
+        "201":
+          description: Публикация создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Publication"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /publications/{publication_id}:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
+    get:
+      operationId: getPublication
+      tags: [publication]
+      summary: Получить публикацию
+      responses:
+        "200":
+          description: Публикация
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Publication"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+    patch:
+      operationId: updatePublication
+      tags: [publication]
+      summary: Частично обновить публикацию
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicationUpdate"
+      responses:
+        "200":
+          description: Обновлённая публикация
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Publication"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+    delete:
+      operationId: deletePublication
+      tags: [publication]
+      summary: Удалить публикацию
+      responses:
+        "204":
+          description: Удалено
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /publications/{publication_id}/like:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
+    post:
+      operationId: likePublication
+      tags: [like]
+      summary: Поставить лайк
+      description: |
+        Идемпотентно: если лайк уже стоит, счётчик не меняется, ответ тот же — 200 и
+        liked=true. Повторный вызов (ретрай клиента) безопасен.
+      responses:
+        "200":
+          description: Лайк стоит
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeResult"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /publications/{publication_id}/unlike:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
+    post:
+      operationId: unlikePublication
+      tags: [like]
+      summary: Снять лайк
+      description: |
+        Идемпотентно: если лайка не было, счётчик не меняется, ответ тот же — 200 и
+        liked=false. Повторный вызов (ретрай клиента) безопасен.
+      responses:
+        "200":
+          description: Лайка нет
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LikeResult"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /publications/{publication_id}/comments:
+    parameters:
+      - $ref: "#/components/parameters/PublicationId"
+    get:
+      operationId: listComments
+      tags: [comment]
+      summary: Комментарии публикации
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Список комментариев
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+    post:
+      operationId: createComment
+      tags: [comment]
+      summary: Создать комментарий к публикации
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentCreate"
+      responses:
+        "201":
+          description: Комментарий создан
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /comments/{comment_id}:
+    parameters:
+      - $ref: "#/components/parameters/CommentId"
+    get:
+      operationId: getComment
+      tags: [comment]
+      summary: Получить комментарий
+      responses:
+        "200":
+          description: Комментарий
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+    patch:
+      operationId: updateComment
+      tags: [comment]
+      summary: Частично обновить комментарий
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentUpdate"
+      responses:
+        "200":
+          description: Обновлённый комментарий
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+    delete:
+      operationId: deleteComment
+      tags: [comment]
+      summary: Удалить комментарий
+      responses:
+        "204":
+          description: Удалено
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /photos/upload-url:
+    post:
+      operationId: createPhotoUploadUrl
+      tags: [photo]
+      summary: Получить ссылку для прямой загрузки фото в хранилище
+      description: |
+        Байты файла через этот API не идут. Сервис проверяет заявленные имя, тип и размер
+        и возвращает подписанную ссылку upload_url в объектное хранилище, действующую до
+        expires_at. Клиент сам выполняет по ней PUT с телом файла, затем подтверждает
+        загрузку через POST /photos/{photo_id}/confirm и прикрепляет photo_url к публикации.
+        Сам PUT в хранилище выполняется на внешнем хосте и в этой спецификации не описан.
+
+        Автор определяется по токену, в теле не передаётся.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PhotoUploadUrlRequest"
+      responses:
+        "201":
+          description: Ссылка на загрузку выдана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhotoUploadUrl"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /photos/{photo_id}/confirm:
+    parameters:
+      - name: photo_id
+        in: path
+        required: true
+        schema:
+          type: integer
+    post:
+      operationId: confirmPhotoUpload
+      tags: [photo]
+      summary: Подтвердить, что файл загружен в хранилище
+      description: |
+        Вызывается клиентом после успешного PUT по upload_url. Сервис убеждается, что объект
+        в хранилище есть и совпадает с заявленным, и переводит фото в состояние, пригодное
+        для прикрепления к публикации.
+      responses:
+        "200":
+          description: Загрузка подтверждена
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Photo"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /places:
+    get:
+      operationId: listPlaces
+      tags: [place]
+      summary: Список мест — поиск по тексту, топ популярных
+      description: |
+        text_query, sort и order_by передаются при каждом запросе, включая запросы
+        с курсором. При листании они должны совпадать с теми, при которых курсор
+        был выдан, иначе 422.
+
+        sort=popular — популярность места считается как сумма лайков публикаций,
+        привязанных к этому месту, за последние 30 дней. Отдельного поля
+        популярности у места нет, значение вычисляется сервисом.
+      parameters:
+        - name: text_query
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [popular]
+        - name: order_by
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Список мест
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaceList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+    post:
+      operationId: createPlace
+      tags: [place]
+      summary: Создать место
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaceCreate"
+      responses:
+        "201":
+          description: Место создано
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /places/{place_id}:
+    parameters:
+      - $ref: "#/components/parameters/PlaceId"
+    get:
+      operationId: getPlace
+      tags: [place]
+      summary: Получить место
+      responses:
+        "200":
+          description: Место
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+    patch:
+      operationId: updatePlace
+      tags: [place]
+      summary: Частично обновить место
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PlaceUpdate"
+      responses:
+        "200":
+          description: Обновлённое место
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Place"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+  /places/{place_id}/feed:
+    parameters:
+      - $ref: "#/components/parameters/PlaceId"
+    get:
+      operationId: getPlaceFeed
+      tags: [publication]
+      summary: Посты, привязанные к месту
+      description: Обратный хронологический порядок.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Посты места
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicationList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "500": { $ref: "#/components/responses/InternalServerError" }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    UserId:
+      name: user_id
+      in: path
+      required: true
+      schema:
+        type: integer
+    PublicationId:
+      name: publication_id
+      in: path
+      required: true
+      schema:
+        type: integer
+    CommentId:
+      name: comment_id
+      in: path
+      required: true
+      schema:
+        type: integer
+    PlaceId:
+      name: place_id
+      in: path
+      required: true
+      schema:
+        type: integer
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: |
+        Непрозрачный курсор из next_cursor предыдущего ответа. Пусто — первая страница.
+        Параметры выборки (сортировка, фильтры) передаются в каждом запросе, в том числе
+        вместе с курсором. Курсор действителен только для той выборки, при которой он выдан:
+        если параметры не совпадают с зашитыми в курсор — 422.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 10
+
+  responses:
+    Unauthorized:
+      description: Не аутентифицирован
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: Not authenticated
+    Forbidden:
+      description: Нет прав на операцию
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: Not enough permissions
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: Publication not found
+    UnprocessableEntity:
+      description: Ошибка валидации тела или параметров запроса
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ValidationError"
+    TooManyRequests:
+      description: Превышен лимит запросов
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: Too many requests
+    InternalServerError:
+      description: Внутренняя ошибка сервиса
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: Internal server error
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        detail:
+          type: string
+      required: [detail]
+
+    ValidationError:
+      type: object
+      properties:
+        detail:
+          type: array
+          items:
+            type: object
+            properties:
+              loc:
+                type: array
+                items:
+                  type: string
+              msg:
+                type: string
+              type:
+                type: string
+            required: [loc, msg, type]
+      required: [detail]
+      example:
+        detail:
+          - loc: [body, text]
+            msg: Field required
+            type: missing
+
+    User:
+      type: object
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+          maxLength: 30
+        bio:
+          type: string
+          maxLength: 200
+        photo:
+          type: string
+          format: uri
+          maxLength: 2048
+          nullable: true
+        created:
+          type: string
+          format: date-time
+        subscribed_by_me:
+          type: boolean
+          description: Подписан ли текущий пользователь (из токена) на этого пользователя
+      required: [id, username, bio, photo, created, subscribed_by_me]
+
+    UserList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+        next_cursor:
+          type: string
+          nullable: true
+      required: [items, next_cursor]
+
+    Publication:
+      type: object
+      properties:
+        id:
+          type: integer
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+          nullable: true
+        user_id:
+          type: integer
+        text:
+          type: string
+          maxLength: 1000
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: uri
+            maxLength: 2048
+        place_id:
+          type: integer
+        likes:
+          type: integer
+        liked_by_me:
+          type: boolean
+          description: Поставил ли лайк текущий пользователь (из токена)
+      required: [id, created, updated, user_id, text, photos, place_id, likes, liked_by_me]
+
+    PublicationList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Publication"
+        next_cursor:
+          type: string
+          nullable: true
+      required: [items, next_cursor]
+
+    PublicationCreate:
+      type: object
+      properties:
+        text:
+          type: string
+          maxLength: 1000
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: uri
+            maxLength: 2048
+        place_id:
+          type: integer
+      required: [text, photos, place_id]
+
+    PublicationUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        text:
+          type: string
+          maxLength: 1000
+        photos:
+          type: array
+          maxItems: 5
+          items:
+            type: string
+            format: uri
+            maxLength: 2048
+        place_id:
+          type: integer
+
+    Comment:
+      type: object
+      properties:
+        id:
+          type: integer
+        created:
+          type: string
+          format: date-time
+        updated:
+          type: string
+          format: date-time
+          nullable: true
+        user_id:
+          type: integer
+        publication_id:
+          type: integer
+        text:
+          type: string
+          maxLength: 1000
+      required: [id, created, updated, user_id, publication_id, text]
+
+    CommentList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+        next_cursor:
+          type: string
+          nullable: true
+      required: [items, next_cursor]
+
+    CommentCreate:
+      type: object
+      properties:
+        text:
+          type: string
+          maxLength: 1000
+      required: [text]
+
+    CommentUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        text:
+          type: string
+          maxLength: 1000
+
+    LikeResult:
+      type: object
+      properties:
+        liked:
+          type: boolean
+      required: [liked]
+
+    SubscriptionRequest:
+      type: object
+      description: subscriber_user_id берётся из токена, в теле не передаётся
+      properties:
+        publisher_user_id:
+          type: integer
+      required: [publisher_user_id]
+
+    SubscriptionResult:
+      type: object
+      properties:
+        subscribed:
+          type: boolean
+      required: [subscribed]
+
+    Place:
+      type: object
+      properties:
+        id:
+          type: integer
+        coordinates:
+          type: string
+          description: "latitude,longitude"
+        title:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        photo:
+          type: string
+          format: uri
+          maxLength: 2048
+      required: [id, coordinates, title, description, photo]
+
+    PlaceList:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Place"
+        next_cursor:
+          type: string
+          nullable: true
+      required: [items, next_cursor]
+
+    PlaceCreate:
+      type: object
+      properties:
+        coordinates:
+          type: string
+          description: "latitude,longitude"
+        title:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        photo:
+          type: string
+          format: uri
+          maxLength: 2048
+      required: [coordinates, title, description, photo]
+
+    PlaceUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        coordinates:
+          type: string
+          description: "latitude,longitude"
+        title:
+          type: string
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 1000
+        photo:
+          type: string
+          format: uri
+          maxLength: 2048
+
+    PhotoUploadUrlRequest:
+      type: object
+      properties:
+        filename:
+          type: string
+          maxLength: 128
+        content_type:
+          type: string
+          enum: [image/jpeg, image/png, image/webp]
+        size_bytes:
+          type: integer
+          minimum: 1
+          maximum: 10485760
+      required: [filename, content_type, size_bytes]
+
+    PhotoUploadUrl:
+      type: object
+      properties:
+        photo_id:
+          type: integer
+        upload_url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Подписанная ссылка в объектное хранилище, клиент делает по ней PUT
+        photo_url:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Итоговый CDN-адрес файла, его прикрепляют к публикации
+        expires_at:
+          type: string
+          format: date-time
+      required: [photo_id, upload_url, photo_url, expires_at]
+
+    Photo:
+      type: object
+      properties:
+        id:
+          type: integer
+        url:
+          type: string
+          format: uri
+          maxLength: 2048
+      required: [id, url]
